@@ -1,8 +1,8 @@
 {
   "name": "Zkouškomat ZZ-01",
   "short_name": "Zkouškomat",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "../../",
+  "scope": "../../",
   "icons": [
     {
       "src": "Zkouskomat_APP_ICON_PWA_192.png",
