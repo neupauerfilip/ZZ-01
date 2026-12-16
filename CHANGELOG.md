@@ -1,3 +1,9 @@
+# ZZ-01 V16.2 – spuštění na mobilu
+
+- Po 15 sekundách čekání lze stránku načíst znovu. Při pozdní odpovědi aplikace pokračuje sama.
+- Knihovny pro export do Excelu a PDF se načítají asynchronně.
+- Ikona na ploše otevírá kořen aplikace místo složky s ikonami.
+
 # ZZ-01 CROSS-TEACHER SYNC FIX
 
 - opraven kritický 403 konflikt při synchronizaci sdílených tříd mezi více učiteli
