@@ -6172,8 +6172,29 @@ body:not([data-route="home"]) .modal :where(h1,h2,h3){
   <div id="app" class="app-shell" aria-live="polite"></div>
   <div id="toast-root" class="toast-root" aria-live="assertive" aria-atomic="true"></div>
   <div id="modal-root"></div>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"></script>
+  <aside id="boot-help" role="alert" hidden
+    style="position:fixed;inset:auto 4% 12%;z-index:2147483647;padding:18px;background:#07121f;color:white;text-align:center">
+    <p id="boot-message">Spouštění trvá déle než obvykle. Zkontroluj připojení.</p>
+    <button type="button" onclick="location.reload()">Načíst znovu</button>
+  </aside>
+  <script>
+    // Běží i při čekání na CDN nebo při chybě syntaxe hlavního skriptu.
+    window.zzBoot = (function(){
+      var panel = document.getElementById('boot-help');
+      var timer = setTimeout(function(){ panel.hidden = false; }, 15000);
+      return {
+        ready: function(){ clearTimeout(timer); panel.hidden = true; },
+        fail: function(){
+          clearTimeout(timer);
+          document.getElementById('boot-message').textContent =
+            'Zkouškomat se nepodařilo spustit. Zkus stránku načíst znovu.';
+          panel.hidden = false;
+        }
+      };
+    })();
+  </script>
+  <script async src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script async src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
 (() => {
@@ -8526,12 +8547,10 @@ body:not([data-route="home"]) .modal :where(h1,h2,h3){
         splashFinishScheduled=false;
         try{
           render();
+          window.zzBoot.ready();
         }catch(err){
           console.error('Render after splash failed',err);
-          state.route='home';
-          state.activeExam=null;
-          try{ saveState(); renderHome(); }
-          catch(fallbackErr){ console.error('Home fallback failed',fallbackErr); }
+          window.zzBoot.fail();
         }
       },remaining);
     };
@@ -16361,7 +16380,13 @@ body::after{
   render();
   initSupabaseAuth().finally(()=>{
     appDataReady=true;
-    if(state.splashSeen) render();
+    if(state.splashSeen){
+      render();
+      window.zzBoot.ready();
+    }
+  }).catch(err=>{
+    console.error('Startup failed',err);
+    window.zzBoot.fail();
   });
 })();
 
