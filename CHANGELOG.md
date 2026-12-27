@@ -1,3 +1,11 @@
+# ZZ-01 V16.3 – záchrana při nekonečném načítání
+
+- Při nedokončeném startu po 15 sekundách zastaví úvodní animaci samostatná obrazovka s možností opakování a ručního přihlášení.
+- Ruční přihlášení přeskočí automatické obnovení relace bez mazání lokálních školních záznamů nebo vypnutí autentizace; školní obsah zůstane nepřístupný do úspěšného ověření účtu.
+- Po úspěšném ručním přihlášení se jednorázový příznak obnovy odstraní z adresy.
+- Odstraněno nekonečné dotazování na dokončení inicializace v intervalu 100 ms; zamezeno duplicitní obnově účtu během inicializace a ručního přihlášení. Běžná pozdější synchronizace práv zůstává zachována.
+- Pokud se zpožděný start nakonec úspěšně dokončí, obrazovka obnovy sama zmizí. Bez úprav databáze nebo školního bodování.
+
 # ZZ-01 V16.2 – spuštění na mobilu
 
 - Po 15 sekundách čekání lze stránku načíst znovu. Při pozdní odpovědi aplikace pokračuje sama.
