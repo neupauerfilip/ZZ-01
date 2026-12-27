@@ -6173,22 +6173,44 @@ body:not([data-route="home"]) .modal :where(h1,h2,h3){
   <div id="toast-root" class="toast-root" aria-live="assertive" aria-atomic="true"></div>
   <div id="modal-root"></div>
   <aside id="boot-help" role="alert" hidden
-    style="position:fixed;inset:auto 4% 12%;z-index:2147483647;padding:18px;background:#07121f;color:white;text-align:center">
-    <p id="boot-message">Spouštění trvá déle než obvykle. Zkontroluj připojení.</p>
-    <button type="button" onclick="location.reload()">Načíst znovu</button>
+    class="login-box pixel-frame"
+    style="position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:2147483647;width:min(92vw,480px);padding:20px;background:#07121f;text-align:center">
+    <h2 class="pixel-title">Spuštění Zkouškomatu</h2>
+    <p id="boot-message">Server zatím neodpověděl. Můžeš ještě počkat, zkusit načíst stránku znovu nebo se přihlásit bez automatického obnovení účtu.</p>
+    <button class="btn secondary full" type="button" onclick="window.zzBoot.reload(false)">Zkusit znovu</button>
+    <button class="btn primary full" type="button" onclick="window.zzBoot.reload(true)" style="margin-top:8px">Znovu se přihlásit</button>
+    <p class="tiny muted">Uložené školní záznamy se tím nemažou.</p>
   </aside>
   <script>
-    // Běží i při čekání na CDN nebo při chybě syntaxe hlavního skriptu.
+    // Nezávislé na hlavním skriptu i na načtení knihoven.
     window.zzBoot = (function(){
       var panel = document.getElementById('boot-help');
-      var timer = setTimeout(function(){ panel.hidden = false; }, 15000);
+      var shell = document.getElementById('app');
+      var done = false;
+      function show(message){
+        if(done) return;
+        if(message) document.getElementById('boot-message').textContent = message;
+        shell.style.display = 'none';
+        shell.setAttribute('aria-hidden','true');
+        panel.hidden = false;
+      }
+      var timer = setTimeout(function(){ show(); }, 15000);
       return {
-        ready: function(){ clearTimeout(timer); panel.hidden = true; },
+        ready: function(){
+          done=true; clearTimeout(timer);
+          panel.hidden=true; shell.style.removeProperty('display');
+          shell.removeAttribute('aria-hidden');
+        },
         fail: function(){
           clearTimeout(timer);
-          document.getElementById('boot-message').textContent =
-            'Zkouškomat se nepodařilo spustit. Zkus stránku načíst znovu.';
-          panel.hidden = false;
+          show('Zkouškomat se nepodařilo spustit. Zkus načíst stránku znovu nebo se přihlásit ručně.');
+        },
+        reload: function(recovery){
+          var url=new URL(location.href);
+          if(recovery) url.searchParams.set('zz_login','1');
+          else url.searchParams.delete('zz_login');
+          if(url.href===location.href) location.reload();
+          else location.assign(url.href);
         }
       };
     })();
@@ -6246,6 +6268,16 @@ body:not([data-route="home"]) .modal :where(h1,h2,h3){
   let authUiMessageType='';
   let authUiBusy=false;
   let authInitialized=false;
+  // Jednorázové otevření formuláře bez automatického obnovení uložené relace.
+  // Nemění heslo, token ani školní data. Přístup vzniká až po skutečném přihlášení.
+  let authRestoreSuppressed=new URLSearchParams(location.search).get('zz_login')==='1';
+  function finishManualAuthRecovery(){
+    if(!authRestoreSuppressed) return;
+    authRestoreSuppressed=false;
+    const url=new URL(location.href);
+    url.searchParams.delete('zz_login');
+    try{history.replaceState(history.state,'',url.href);}catch(_){}
+  }
 
   function setAuthMessage(message='',type=''){
     authUiMessage=String(message||'');
@@ -7603,6 +7635,7 @@ body:not([data-route="home"]) .modal :where(h1,h2,h3){
       const ok=await refreshStudentPortal({token:row.session_token});
       if(!ok)throw new Error('student_portal_load_failed');
       saveState();
+      finishManualAuthRecovery();
       setAuthMessage('');
       render();
     }catch(err){
@@ -7785,6 +7818,27 @@ body:not([data-route="home"]) .modal :where(h1,h2,h3){
     saveState();
   }
 
+  function listenSupabaseAuth(){
+    supabaseClient.auth.onAuthStateChange((event,session)=>{
+      // Úvodní relaci řeší initSupabaseAuth. Ruční přihlášení řeší jeho formulář.
+      if(event==='INITIAL_SESSION'||authUiBusy||authRestoreSuppressed)return;
+      setTimeout(async()=>{
+        try{
+          if(authRestoreSuppressed||authUiBusy||studentPortalSessionToken())return;
+          if(session) await applySupabaseSession(session);
+          else if(event==='SIGNED_OUT'){
+            state.authenticated=false;
+            state.onboardingDone=false;
+            state.authProvider=null;
+            state.user.schoolId=null;
+            saveState();
+          }
+          if(authInitialized) render();
+        }catch(err){console.error('Auth state sync failed',err);}
+      },0);
+    });
+  }
+
   async function initSupabaseAuth(){
     try{
       if(!supabaseClient){
@@ -7794,10 +7848,18 @@ body:not([data-route="home"]) .modal :where(h1,h2,h3){
         return;
       }
 
+      if(authRestoreSuppressed){
+        // Pouze stav v paměti. Původní lokální záznamy zůstávají nedotčené.
+        state.authenticated=false;
+        setAuthMessage('Automatické obnovení účtu bylo přeskočeno. Přihlas se znovu.','warn');
+        listenSupabaseAuth();
+        return;
+      }
+
       // Žákovský portál používá vlastní serverovou relaci bez e-mailového účtu.
       if(studentPortalSessionToken()){
         const restored=await restoreStudentPortalSession();
-        if(restored)return;
+        if(restored){listenSupabaseAuth();return;}
       }
 
       const {data,error}=await supabaseClient.auth.getSession();
@@ -7809,23 +7871,7 @@ body:not([data-route="home"]) .modal :where(h1,h2,h3){
         state.authProvider=null;
         saveState();
       }
-      supabaseClient.auth.onAuthStateChange((event,session)=>{
-        setTimeout(async()=>{
-          try{
-            // Pokud je aktivní žákovská relace, učitelský auth stav do ní nezasahuje.
-            if(studentPortalSessionToken())return;
-            if(session) await applySupabaseSession(session);
-            else if(event==='SIGNED_OUT'){
-              state.authenticated=false;
-              state.onboardingDone=false;
-              state.authProvider=null;
-              state.user.schoolId=null;
-              saveState();
-            }
-            if(authInitialized) render();
-          }catch(err){ console.error('Auth state sync failed',err); }
-        },0);
-      });
+      listenSupabaseAuth();
     }catch(err){
       console.error('Supabase auth initialization failed',err);
       state.authenticated=false;
@@ -7856,6 +7902,7 @@ body:not([data-route="home"]) .modal :where(h1,h2,h3){
         if(error) throw error;
         if(data?.session){
           await applySupabaseSession(data.session);
+          finishManualAuthRecovery();
           setAuthMessage('Účet byl vytvořen.','');
           render();
         }else{
@@ -7867,10 +7914,12 @@ body:not([data-route="home"]) .modal :where(h1,h2,h3){
         const {data,error}=await supabaseClient.auth.signInWithPassword({email,password});
         if(error) throw error;
         await applySupabaseSession(data.session);
+        finishManualAuthRecovery();
         setAuthMessage('');
         render();
       }
     }catch(err){
+      if(authRestoreSuppressed)state.authenticated=false;
       setAuthMessage(authErrorText(err),'error');
       renderLogin();
     }finally{
@@ -8361,6 +8410,7 @@ body:not([data-route="home"]) .modal :where(h1,h2,h3){
   }
 
   let state=loadState();
+  if(authRestoreSuppressed) state.authenticated=false;
   migrateLegacyTrophies();
   appDataReady=false;
   let timerTick=null;
@@ -8524,38 +8574,29 @@ body:not([data-route="home"]) .modal :where(h1,h2,h3){
   }
 
   function saveState(){
+    if(authRestoreSuppressed && !authUiBusy)return;
     try{ dataStore.saveRaw(JSON.stringify({...state,splashSeen:true})); }
     catch(e){ toast('Data se nepodařilo uložit do zařízení.','error'); }
     if(state?.ui?.schoolStructureDirty) scheduleSupabaseSchoolStructureSync();
   }
 
   function finishSplashWhenReady(){
-    if(splashFinishScheduled)return;
+    // Dokončení spouští přímo výsledek inicializace; žádný nekonečný interval.
+    if(!appDataReady||splashFinishScheduled||state.splashSeen)return;
     splashFinishScheduled=true;
-
-    const waitForData=()=>{
-      if(!appDataReady){
-        splashFinishTimer=setTimeout(waitForData,100);
-        return;
+    const elapsed=performance.now()-APP_BOOT_STARTED_AT;
+    const remaining=Math.max(0,MIN_LOADING_MS-elapsed);
+    splashFinishTimer=setTimeout(()=>{
+      state.splashSeen=true;
+      splashFinishScheduled=false;
+      try{
+        render();
+        window.zzBoot.ready();
+      }catch(err){
+        console.error('Render after splash failed',err);
+        window.zzBoot.fail();
       }
-
-      const elapsed=performance.now()-APP_BOOT_STARTED_AT;
-      const remaining=Math.max(0,MIN_LOADING_MS-elapsed);
-
-      splashFinishTimer=setTimeout(()=>{
-        state.splashSeen=true;
-        splashFinishScheduled=false;
-        try{
-          render();
-          window.zzBoot.ready();
-        }catch(err){
-          console.error('Render after splash failed',err);
-          window.zzBoot.fail();
-        }
-      },remaining);
-    };
-
-    waitForData();
+    },remaining);
   }
 
   function toast(message,type=''){
@@ -16378,11 +16419,13 @@ body::after{
   }
 
   render();
-  initSupabaseAuth().finally(()=>{
+  initSupabaseAuth().then(()=>{
     appDataReady=true;
     if(state.splashSeen){
       render();
       window.zzBoot.ready();
+    }else{
+      finishSplashWhenReady();
     }
   }).catch(err=>{
     console.error('Startup failed',err);
